@@ -264,7 +264,7 @@ export function lessonView(src) {
 
   function autoPlay() {
     const ex = queue[idx];
-    if (!ex || state) return;
+    if (!ex || state || !ex.it) return; // у «найди пары» нет одного слова
     const nat = nativeFor(ex.it.id).n;
     if (ex.type === 'listen' && nat) {
       const btn = view.querySelector('.clip');
