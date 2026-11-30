@@ -1,5 +1,5 @@
 // Сохраняет приложение на телефоне, чтобы оно открывалось без интернета.
-const VERSION = 'espanol-v4';
+const VERSION = 'espanol-v5';
 const FILES = [
   './',
   'index.html',
