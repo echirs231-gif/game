@@ -2,6 +2,7 @@ import { TOPICS } from './data.js';
 import { transcribe, splitPhrase } from './translit.js';
 import * as store from './store.js';
 import * as speech from './speech.js';
+import { bestMatch } from './pronounce.js';
 
 const view = document.getElementById('view');
 const ALL = TOPICS.flatMap((t) => t.items);
@@ -51,6 +52,9 @@ function phraseHTML(es) {
 const ICON_SOUND =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M3.5 9.2h3.8L12.5 5v14l-5.2-4.2H3.5z"/><path class="w1" d="M15.5 9.3a3.8 3.8 0 0 1 0 5.4"/><path class="w2" d="M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>';
 
+const ICON_MIC =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>';
+
 function soundBtn(es, cls = '') {
   return `<button type="button" class="snd ${cls}" data-say="${esc(es)}" aria-label="Послушать «${esc(es)}»">${ICON_SOUND}</button>`;
 }
@@ -82,7 +86,7 @@ function toast(msg) {
 // ---------- Звук ----------
 // auto — озвучка без нажатия: молча пропускаем, если голоса нет.
 function say(text, btn, slow, auto = false) {
-  if (!speech.supported() || !speech.currentVoice()) {
+  if (!speech.supported() || !speech.ready()) {
     if (auto) return;
     toast('Испанский голос не найден. В «Настройках» написано, как его включить.');
     if (!speech.supported()) return;
@@ -105,6 +109,7 @@ document.addEventListener('click', (e) => {
 function source(src) {
   if (src === 'mine') return { title: 'Мои слова', items: store.getMine(), back: '#/mine' };
   if (src === 'review') return { title: 'Темы', items: dueItems(), back: '#/' };
+  if (src === 'mix') return { title: 'Темы', items: shuffle(ALL.filter((i) => !/^\d+$/.test(i.ru))).slice(0, 12), back: '#/' };
   const t = TOPICS.find((x) => x.id === src);
   return t ? { title: t.es, items: t.items, back: `#/t/${t.id}` } : null;
 }
@@ -152,6 +157,10 @@ function home() {
       <div class="hero-sound">${soundBtn(pod.es, 'big')}${slowBtn(pod.es)}</div>
     </header>
     ${installHTML()}
+    <a class="speak-entry" href="#/speak/mix">
+      <span class="speak-entry-icon">${ICON_MIC}</span>
+      <span><strong>Тренировать произношение</strong><span>Слушаешь фразу, говоришь сам, приложение проверяет</span></span>
+    </a>
     ${due ? `<a class="review" href="#/cards/review"><strong>Повторить ${due} ${plural(due, 'карточку', 'карточки', 'карточек')}</strong><span>Пора освежить их в памяти</span></a>` : ''}
     <section>
       <div class="sec-head"><h2>Темы</h2><p>Выучено ${learned} из ${items.length}</p></div>
@@ -186,6 +195,14 @@ function phraseRow(it, { removable = false } = {}) {
   </li>`;
 }
 
+function trainingButtons(src) {
+  return `<div class="actions">
+      <a class="btn primary" href="#/cards/${src}">Учить карточки</a>
+      <a class="btn" href="#/quiz/${src}">Проверить себя</a>
+      <a class="btn speak" href="#/speak/${src}">${ICON_MIC}Произношение</a>
+    </div>`;
+}
+
 function topicView(id) {
   const t = TOPICS.find((x) => x.id === id);
   if (!t) return go('#/');
@@ -195,10 +212,7 @@ function topicView(id) {
       <h1 class="es-title" lang="es">${esc(t.es)}</h1>
       <p class="sub">${esc(t.ru)}, ${t.items.length} ${plural(t.items.length, 'фраза', 'фразы', 'фраз')}</p>
     </header>
-    <div class="actions">
-      <a class="btn primary" href="#/cards/${t.id}">Учить карточки</a>
-      <a class="btn" href="#/quiz/${t.id}">Проверить себя</a>
-    </div>
+    ${trainingButtons(t.id)}
     <ul class="phrases">${t.items.map((it) => phraseRow(it)).join('')}</ul>`;
   view.onclick = null;
 }
@@ -337,7 +351,7 @@ function quizView(src) {
     view.onclick = null;
     return;
   }
-  const canListen = speech.supported() && !!speech.currentVoice();
+  const canListen = speech.supported() && speech.ready();
   const types = canListen ? ['choose', 'write', 'listen'] : ['choose', 'write'];
   const qs = shuffle(s.items)
     .slice(0, QUIZ_LENGTH)
@@ -478,6 +492,136 @@ function insertChar(input, ch) {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+// ---------- Произношение ----------
+const SPEAK_ERRORS = {
+  'no-permission': 'Разреши доступ к микрофону, чтобы тренировать произношение.',
+  'no-speech': 'Ничего не услышал. Нажми на микрофон и скажи фразу чуть громче.',
+  network: 'Для распознавания нужен интернет или скачанный испанский пакет. Инструкция в «Настройках».',
+  unavailable: 'На этом телефоне нет распознавания речи. Установи приложение Google из Play Маркета.',
+  busy: 'Микрофон занят. Попробуй ещё раз через секунду.',
+  other: 'Не получилось распознать. Попробуй ещё раз.',
+};
+
+function verdict(score) {
+  if (score >= 0.9) return ['¡Perfecto!', 'Звучит отлично'];
+  if (score >= 0.6) return ['¡Casi!', 'Почти. Повтори слова, выделенные розовым'];
+  return ['Otra vez', 'Послушай медленно и попробуй ещё раз'];
+}
+
+function speakView(src) {
+  const s = source(src);
+  if (!s) return go('#/');
+  if (!s.items.length) {
+    view.innerHTML = emptyHTML(s, 'Сначала добавь хотя бы одно слово.');
+    return;
+  }
+  const items = src === 'mix' ? s.items : shuffle(s.items).slice(0, 15);
+  const best = new Array(items.length).fill(0);
+  let idx = 0;
+  let phase = 'idle'; // idle | listening | result | error
+  let result = null;
+  let error = '';
+
+  function wordsHTML(words) {
+    return words.map((w) => `<span class="${w.ok ? 'w-ok' : 'w-miss'}">${esc(w.text)}</span>`).join(' ');
+  }
+
+  function micHTML() {
+    if (!speech.canRecognize()) return `<p class="speak-msg">${SPEAK_ERRORS.unavailable}</p>`;
+    const listening = phase === 'listening';
+    const hint = listening ? 'Говори…' : phase === 'result' ? 'Нажми, чтобы сказать ещё раз' : 'Нажми и скажи фразу';
+    return `<button type="button" class="mic${listening ? ' listening' : ''}" data-act="mic" aria-label="${listening ? 'Остановить' : 'Сказать фразу'}">${ICON_MIC}</button>
+      <p class="mic-hint" aria-live="polite">${hint}</p>`;
+  }
+
+  function resultHTML() {
+    if (phase === 'error') return `<p class="speak-msg" role="alert">${esc(error)}</p>`;
+    if (phase !== 'result') return '';
+    const [es, ru] = verdict(result.score);
+    return `<div class="speak-result ${result.score >= 0.9 ? 'good' : result.score >= 0.6 ? 'mid' : 'low'}">
+        <p class="sr-score">${Math.round(result.score * 100)}%</p>
+        <div><p class="sr-title" lang="es">${es}</p><p class="sr-text">${ru}</p></div>
+      </div>
+      <p class="heard">Я услышал: <span lang="es">«${esc(result.heard)}»</span></p>
+      <button type="button" class="btn primary wide" data-act="next">${idx + 1 < items.length ? 'Следующая фраза' : 'Результат'}</button>`;
+  }
+
+  function draw() {
+    if (idx >= items.length) return finish();
+    const it = items[idx];
+    view.innerHTML = `
+      ${backLink(s.back, s.title)}
+      <div class="deck-top">
+        <span class="count">Фраза ${idx + 1} из ${items.length}</span>
+        ${phase === 'result' ? '' : '<button type="button" class="switch" data-act="skip">Пропустить</button>'}
+      </div>
+      <div class="bar" aria-hidden="true"><i style="width:${(idx / items.length) * 100}%"></i></div>
+      <article class="card speak-card">
+        <p class="speak-label">Послушай и повтори</p>
+        <p class="card-es" lang="es">${phase === 'result' ? wordsHTML(result.words) : phraseHTML(it.es)}</p>
+        <p class="tr">${trHTML(it)}</p>
+        <p class="speak-ru">${esc(it.ru)}</p>
+        <div class="snd-row">${soundBtn(it.es, 'big')}${slowBtn(it.es)}</div>
+      </article>
+      <div class="mic-area">${micHTML()}</div>
+      ${resultHTML()}`;
+  }
+
+  async function listen() {
+    phase = 'listening';
+    draw();
+    try {
+      const alternatives = await speech.recognize();
+      if (!view.querySelector('.speak-card')) return; // ушли с экрана
+      result = bestMatch(items[idx].es, alternatives);
+      best[idx] = Math.max(best[idx], result.score);
+      phase = 'result';
+    } catch (err) {
+      if (!view.querySelector('.speak-card')) return;
+      phase = 'error';
+      error = SPEAK_ERRORS[err.message] || SPEAK_ERRORS.other;
+    }
+    draw();
+    if (phase === 'result') view.querySelector('.speak-result').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function finish() {
+    const avg = best.reduce((a, b) => a + b, 0) / items.length;
+    const weak = items.filter((_, i) => best[i] < 0.9);
+    const [es, ru] = verdict(avg);
+    view.innerHTML = `
+      ${backLink(s.back, s.title)}
+      <div class="result">
+        <p class="result-score"><strong>${Math.round(avg * 100)}%</strong> средний результат</p>
+        <p class="result-big" lang="es">${es}</p>
+        <p class="result-text">${ru}</p>
+        ${weak.length ? `<h2 class="mist-title">Потренируй ещё</h2><ul class="phrases">${weak.map((it) => phraseRow(it)).join('')}</ul>` : ''}
+        <div class="actions col">
+          <button type="button" class="btn primary" data-act="again">Ещё раз</button>
+          <a class="btn" href="${s.back}">Готово</a>
+        </div>
+      </div>`;
+  }
+
+  view.onclick = (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'mic') {
+      if (phase === 'listening') speech.stopRecognizing();
+      else listen();
+    }
+    if (act === 'next' || act === 'skip') {
+      idx++;
+      phase = 'idle';
+      result = null;
+      draw();
+      if (idx < items.length) say(items[idx].es, view.querySelector('.speak-card .snd'), undefined, true);
+    }
+    if (act === 'again') speakView(src);
+  };
+  draw();
+  say(items[0].es, view.querySelector('.speak-card .snd'), undefined, true);
+}
+
 // ---------- Мои слова ----------
 function mineView() {
   const list = store.getMine();
@@ -503,10 +647,7 @@ function mineView() {
     ${
       list.length
         ? `<div class="sec-head"><h2>${list.length} ${plural(list.length, 'слово', 'слова', 'слов')}</h2></div>
-           <div class="actions">
-             <a class="btn primary" href="#/cards/mine">Учить карточки</a>
-             <a class="btn" href="#/quiz/mine">Проверить себя</a>
-           </div>
+           ${trainingButtons('mine')}
            <ul class="phrases">${list.map((it) => phraseRow(it, { removable: true })).join('')}</ul>`
         : '<p class="empty-note">Здесь пока пусто. Добавь слово, которое хочешь выучить: услышал в песне, увидел в меню, понадобилось в поездке.</p>'
     }`;
@@ -552,7 +693,12 @@ function settingsView() {
   const voices = speech.spanishVoices();
   const cur = speech.currentVoice();
   let voiceHTML;
-  if (!speech.supported()) {
+  if (speech.isNative) {
+    voiceHTML = speech.ready()
+      ? '<p class="ok-line">Испанский голос телефона готов.</p>'
+      : '<p class="warn">Испанский голос не найден. Скачай его по инструкции ниже.</p>';
+    voiceHTML += '<button type="button" class="btn wide" data-act="tts">Открыть настройки голоса</button>';
+  } else if (!speech.supported()) {
     voiceHTML = '<p class="warn">Этот браузер не умеет озвучивать текст. Открой приложение в Chrome.</p>';
   } else if (!voices.length) {
     voiceHTML = '<p class="warn">Испанский голос пока не найден. Включи его по инструкции ниже.</p>';
@@ -594,6 +740,15 @@ function settingsView() {
       <p class="small">Названия пунктов могут немного отличаться на разных телефонах.</p>
     </section>
     <section class="panel">
+      <h2>Тренировка произношения</h2>
+      <p>Телефон слушает тебя через микрофон и проверяет, что ты сказал. Чтобы это работало без интернета:</p>
+      <ol>
+        <li>Открой приложение Google, нажми на свой аватар → «Настройки» → «Голосовой поиск».</li>
+        <li>Выбери «Распознавание речи офлайн» и скачай «Español (Estados Unidos)».</li>
+      </ol>
+      <p class="small">С интернетом распознавание работает и без этого.</p>
+    </section>
+    <section class="panel">
       <h2>Прогресс</h2>
       <p>Сбросить отметки «Знаю» по всем карточкам. Твои слова останутся.</p>
       <button type="button" class="btn danger wide" data-act="reset">Сбросить прогресс</button>
@@ -609,6 +764,7 @@ function settingsView() {
   view.onclick = (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'install') install();
+    if (act === 'tts') speech.openVoiceSettings();
     if (act === 'reset' && confirm('Сбросить весь прогресс?')) {
       store.resetProgress();
       toast('Прогресс сброшен');
@@ -628,6 +784,7 @@ const routes = [
   [/^#\/t\/([\w-]+)$/, topicView],
   [/^#\/cards\/([\w-]+)$/, cardsView],
   [/^#\/quiz\/([\w-]+)$/, quizView],
+  [/^#\/speak\/([\w-]+)$/, speakView],
   [/^#\/mine$/, mineView],
   [/^#\/settings$/, settingsView],
 ];
@@ -638,7 +795,7 @@ function go(hash) {
 
 function activeTab(hash) {
   if (hash.startsWith('#/settings')) return 'settings';
-  if (hash.startsWith('#/mine') || /\/(cards|quiz)\/mine$/.test(hash)) return 'mine';
+  if (hash.startsWith('#/mine') || /\/(cards|quiz|speak)\/mine$/.test(hash)) return 'mine';
   return 'home';
 }
 
@@ -668,6 +825,7 @@ window.addEventListener('hashchange', () => {
 render();
 lastHash = location.hash;
 
-if ('serviceWorker' in navigator) {
+// В APK файлы и так лежат внутри приложения — сервис-воркер не нужен.
+if ('serviceWorker' in navigator && !speech.isNative) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }

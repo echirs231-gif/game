@@ -1,17 +1,25 @@
-// Озвучка встроенным голосом телефона (Google TTS на Android).
+// Озвучка и распознавание речи.
+// В APK используется мост к Android (window.NativeBridge), в браузере — Web Speech API.
 import { getSettings } from './store.js';
 
-const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
+const native = window.NativeBridge || null;
+const synth = !native && 'speechSynthesis' in window ? window.speechSynthesis : null;
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+
 // Сначала латиноамериканские голоса, потом остальные испанские.
 const PREFERRED = ['es-US', 'es-MX', 'es-419', 'es-CO', 'es-VE', 'es-AR', 'es-CL', 'es-PE', 'es-ES'];
 const LATAM = new Set(PREFERRED.filter((l) => l !== 'es-ES'));
 
 let voices = [];
 const listeners = new Set();
+const norm = (lang) => (lang || '').replace('_', '-');
 
-function norm(lang) {
-  return (lang || '').replace('_', '-');
-}
+// ---------- События от Android ----------
+const nativeHandlers = {};
+window.__nativeEvent = (type, payload) => {
+  if (type === 'tts-ready') listeners.forEach((fn) => fn());
+  nativeHandlers[type]?.(payload);
+};
 
 function loadVoices() {
   if (!synth) return;
@@ -24,13 +32,21 @@ if (synth) {
   synth.addEventListener?.('voiceschanged', loadVoices);
 }
 
+export const isNative = !!native;
+
 export function onVoices(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
 
 export function supported() {
-  return !!synth;
+  return !!(native || synth);
+}
+
+// Есть ли испанский голос прямо сейчас.
+export function ready() {
+  if (native) return native.ttsReady();
+  return !!currentVoice();
 }
 
 export function spanishVoices() {
@@ -51,36 +67,99 @@ export function currentVoice() {
   return voices.find((v) => v.voiceURI === voiceURI) || spanishVoices()[0] || null;
 }
 
+export function openVoiceSettings() {
+  native?.openTtsSettings();
+}
+
 let active = null;
 
+function stopActive() {
+  if (!active) return;
+  const stop = active.onend;
+  active.onend = null;
+  active = null;
+  stop?.();
+}
+
 export function speak(text, { slow, onstart, onend } = {}) {
-  if (!synth) {
-    onend?.();
-    return false;
-  }
-  synth.cancel();
-  if (active) {
-    const stop = active.onend;
-    active.onend = null;
-    stop?.();
-  }
-  const u = new SpeechSynthesisUtterance(text.replace(/[¿¡]/g, ''));
-  const voice = currentVoice();
-  if (voice) u.voice = voice;
-  u.lang = voice ? voice.lang : 'es-US';
+  const clean = text.replace(/[¿¡]/g, '');
   const isSlow = slow ?? getSettings().slow;
-  u.rate = isSlow ? 0.6 : 0.9;
+  const rate = isSlow ? 0.6 : 0.9;
+  stopActive();
   const handle = { onend };
   active = handle;
-  u.onstart = () => onstart?.();
   const finish = () => {
     if (active === handle) active = null;
     const done = handle.onend;
     handle.onend = null;
     done?.();
   };
+
+  if (native) {
+    nativeHandlers['tts-start'] = () => onstart?.();
+    nativeHandlers['tts-end'] = finish;
+    native.speak(clean, rate);
+    return true;
+  }
+  if (!synth) {
+    finish();
+    return false;
+  }
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(clean);
+  const voice = currentVoice();
+  if (voice) u.voice = voice;
+  u.lang = voice ? voice.lang : 'es-US';
+  u.rate = rate;
+  u.onstart = () => onstart?.();
   u.onend = finish;
   u.onerror = finish;
   synth.speak(u);
   return true;
+}
+
+// ---------- Распознавание речи ----------
+export function canRecognize() {
+  return !!(native || Recognition);
+}
+
+// Ошибки: 'no-permission' | 'no-speech' | 'network' | 'unavailable' | 'busy' | 'other'
+export function recognize({ onstart } = {}) {
+  stopActive();
+  if (native) {
+    return new Promise((resolve, reject) => {
+      nativeHandlers['stt-start'] = () => onstart?.();
+      nativeHandlers['stt-result'] = (json) => resolve(JSON.parse(json));
+      nativeHandlers['stt-error'] = (code) => reject(new Error(code));
+      native.listen('es-US');
+    });
+  }
+  if (!Recognition) return Promise.reject(new Error('unavailable'));
+  synth?.cancel();
+  return new Promise((resolve, reject) => {
+    const r = new Recognition();
+    r.lang = 'es-US';
+    r.interimResults = false;
+    r.maxAlternatives = 5;
+    let got = null;
+    r.onstart = () => onstart?.();
+    r.onresult = (e) => {
+      got = [...e.results[0]].map((a) => a.transcript);
+    };
+    r.onerror = (e) => {
+      const map = { 'not-allowed': 'no-permission', 'service-not-allowed': 'no-permission', 'no-speech': 'no-speech', network: 'network', 'audio-capture': 'no-permission' };
+      got = null;
+      reject(new Error(map[e.error] || 'other'));
+    };
+    r.onend = () => (got ? resolve(got) : reject(new Error('no-speech')));
+    try {
+      r.start();
+    } catch {
+      reject(new Error('busy'));
+    }
+  });
+}
+
+export function stopRecognizing() {
+  native?.stopListening();
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Español</string>
+    <color name="anil">#FF2E3FD9</color>
+    <color name="noche">#FF150E40</color>
+
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/anil</item>
+        <item name="android:statusBarColor">@color/anil</item>
+        <item name="android:navigationBarColor">@color/noche</item>
+    </style>
+</resources>
