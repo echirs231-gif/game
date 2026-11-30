@@ -57,9 +57,14 @@ export function getMine() {
   return read(KEYS.mine, []);
 }
 
-export function addMine(es, ru) {
+export function hasMine(es) {
+  const key = es.trim().toLowerCase();
+  return getMine().some((w) => w.es.trim().toLowerCase() === key);
+}
+
+export function addMine(es, ru, extra = {}) {
   const list = getMine();
-  const item = { id: `mine-${Date.now().toString(36)}`, es, ru };
+  const item = { id: `mine-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, es, ru, ...extra };
   list.unshift(item);
   write(KEYS.mine, list);
   return item;
@@ -72,7 +77,7 @@ export function removeMine(id) {
 }
 
 // ---------- Настройки ----------
-const DEFAULT_SETTINGS = { voiceURI: '', slow: false, firstSide: 'es' };
+const DEFAULT_SETTINGS = { voiceURI: '', slow: false, firstSide: 'es', sfx: true, sphere: '' };
 
 export function getSettings() {
   return { ...DEFAULT_SETTINGS, ...read(KEYS.settings, {}) };

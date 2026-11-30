@@ -1,103 +1,17 @@
-import { TOPICS } from './data.js';
-import { transcribe, splitPhrase } from './translit.js';
+import { TOPICS, SPHERES } from './data.js';
 import * as store from './store.js';
 import * as speech from './speech.js';
-import { bestMatch } from './pronounce.js';
+import * as stats from './stats.js';
+import * as sfx from './sfx.js';
+import { ALL, allItems, dueItems, topicById, source, nextTopic, searchDictionary } from './content.js';
+import { lessonView } from './lesson.js';
+import { speakView } from './speak.js';
+import {
+  view, esc, shuffle, plural, phraseHTML, trHTML, soundBtn, slowBtn, backLink, extraHTML, toast, say, go,
+  phraseRow, accentKeysHTML, insertChar, ICON_MIC, ICON_FLAME, ICON_STAR,
+} from './ui.js';
 
-const view = document.getElementById('view');
-const ALL = TOPICS.flatMap((t) => t.items);
-const ACCENT_KEYS = ['á', 'é', 'í', 'ó', 'ú', 'ñ', 'ü', '¿', '¡'];
-const QUIZ_LENGTH = 10;
-
-// ---------- Мелочи ----------
-const esc = (s) =>
-  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
-function shuffle(list) {
-  const a = [...list];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-function plural(n, one, few, many) {
-  const m10 = n % 10;
-  const m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
-}
-
-const allItems = () => [...ALL, ...store.getMine()];
-const dueItems = () => allItems().filter((i) => store.isDue(i.id));
-
-function trHTML(item) {
-  const tr = item.tr || transcribe(item.es);
-  return esc(tr).replace(/(.)́/g, '<span class="ac">$1́</span>');
-}
-
-// Испанская фраза с выделенным ударным слогом.
-function phraseHTML(es) {
-  return splitPhrase(es)
-    .map((p) =>
-      'text' in p
-        ? esc(p.text)
-        : p.syllables.map((s, i) => (i === p.stress ? `<span class="st">${esc(s)}</span>` : esc(s))).join(''),
-    )
-    .join('');
-}
-
-const ICON_SOUND =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M3.5 9.2h3.8L12.5 5v14l-5.2-4.2H3.5z"/><path class="w1" d="M15.5 9.3a3.8 3.8 0 0 1 0 5.4"/><path class="w2" d="M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>';
-
-const ICON_MIC =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>';
-
-function soundBtn(es, cls = '') {
-  return `<button type="button" class="snd ${cls}" data-say="${esc(es)}" aria-label="Послушать «${esc(es)}»">${ICON_SOUND}</button>`;
-}
-
-function slowBtn(es) {
-  return `<button type="button" class="slow" data-say="${esc(es)}" data-slow="1">Медленно</button>`;
-}
-
-function backLink(href, label) {
-  return `<a class="back" href="${href}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>${esc(label)}</a>`;
-}
-
-function extraHTML(it) {
-  return (
-    (it.spain ? `<p class="spain">В Испании: <span lang="es">${esc(it.spain)}</span></p>` : '') +
-    (it.note ? `<p class="note">${esc(it.note)}</p>` : '')
-  );
-}
-
-let toastTimer;
-function toast(msg) {
-  const el = document.getElementById('toast');
-  el.textContent = msg;
-  el.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
-}
-
-// ---------- Звук ----------
-// auto — озвучка без нажатия: молча пропускаем, если голоса нет.
-function say(text, btn, slow, auto = false) {
-  if (!speech.supported() || !speech.ready()) {
-    if (auto) return;
-    toast('Испанский голос не найден. В «Настройках» написано, как его включить.');
-    if (!speech.supported()) return;
-  }
-  speech.speak(text, {
-    slow,
-    onstart: () => btn?.classList.add('playing'),
-    onend: () => btn?.classList.remove('playing'),
-  });
-}
-
+// ---------- Озвучка по нажатию на любую кнопку со звуком ----------
 document.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-say]');
   if (!btn) return;
@@ -105,16 +19,7 @@ document.addEventListener('click', (e) => {
   say(btn.dataset.say, btn.classList.contains('snd') ? btn : null, btn.dataset.slow ? true : undefined);
 });
 
-// ---------- Источники карточек ----------
-function source(src) {
-  if (src === 'mine') return { title: 'Мои слова', items: store.getMine(), back: '#/mine' };
-  if (src === 'review') return { title: 'Темы', items: dueItems(), back: '#/' };
-  if (src === 'mix') return { title: 'Темы', items: shuffle(ALL.filter((i) => !/^\d+$/.test(i.ru))).slice(0, 12), back: '#/' };
-  const t = TOPICS.find((x) => x.id === src);
-  return t ? { title: t.es, items: t.items, back: `#/t/${t.id}` } : null;
-}
-
-// ---------- Установка на главный экран ----------
+// ---------- Установка на главный экран (веб-версия) ----------
 let installPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -140,15 +45,57 @@ async function install() {
   render();
 }
 
-// ---------- Экраны ----------
+// ---------- Главная ----------
+function statsHTML() {
+  const st = stats.streak();
+  const xp = stats.todayXP();
+  const goal = stats.getGoal();
+  const days = stats.week();
+  return `<section class="stats" aria-label="Прогресс">
+      <div class="stat fire${st ? ' on' : ''}">${ICON_FLAME}<strong>${st}</strong><span>${plural(st, 'день', 'дня', 'дней')} подряд</span></div>
+      <div class="stat goal">
+        <div class="goal-top">${ICON_STAR}<strong>${xp} / ${goal}</strong><span>очков сегодня</span></div>
+        <div class="bar"><i style="width:${Math.min(100, (xp / goal) * 100)}%"></i></div>
+      </div>
+      <ol class="week">${days
+        .map((d) => `<li class="${d.done ? 'done' : d.active ? 'active' : ''}${d.today ? ' today' : ''}" title="${d.xp} очков"><i></i>${d.label}</li>`)
+        .join('')}</ol>
+    </section>`;
+}
+
+function tileHTML(t, i) {
+  const n = t.items.filter((x) => store.isLearned(x.id)).length;
+  return `<li><a class="tile c${i % 5}" href="#/t/${t.id}">
+      <span class="tile-es" lang="es">${esc(t.es)}</span>
+      <span class="tile-ru">${esc(t.ru)}</span>
+      <span class="meter" aria-hidden="true"><i style="width:${(n / t.items.length) * 100}%"></i></span>
+      <span class="tile-n">${n} из ${t.items.length}</span>
+    </a></li>`;
+}
+
 function home() {
+  const sphere = store.getSettings().sphere;
   const day = Math.floor(Date.now() / 86400000);
   const pod = ALL[(day * 7919) % ALL.length];
   const due = dueItems().length;
-  const items = allItems();
-  const learned = items.filter((i) => store.isLearned(i.id)).length;
+  const next = nextTopic(sphere);
+  const nextLearned = next.items.filter((i) => store.isLearned(i.id)).length;
+  const shown = sphere ? SPHERES.filter((s) => s.id === sphere) : SPHERES;
+  let n = 0;
 
   view.innerHTML = `
+    ${statsHTML()}
+    <a class="continue" href="#/lesson/${next.id}">
+      <span class="continue-label">Следующий урок</span>
+      <span class="continue-es" lang="es">${esc(next.es)}</span>
+      <span class="continue-ru">${esc(next.ru)}, выучено ${nextLearned} из ${next.items.length}</span>
+      <span class="continue-btn">Начать урок</span>
+    </a>
+    <div class="quick">
+      <a class="quick-btn speak" href="#/speak/mix">${ICON_MIC}<span>Произношение</span></a>
+      <a class="quick-btn review${due ? '' : ' off'}" href="#/cards/review">${due ? `<strong>${due}</strong>` : ''}<span>${due ? `${plural(due, 'карточка', 'карточки', 'карточек')} на повтор` : 'Повторять нечего'}</span></a>
+    </div>
+    ${installHTML()}
     <header class="hero">
       <p class="hero-label">Фраза дня</p>
       <h1 class="hero-phrase" lang="es">${phraseHTML(pod.es)}</h1>
@@ -156,67 +103,76 @@ function home() {
       <p class="hero-ru">${esc(pod.ru)}</p>
       <div class="hero-sound">${soundBtn(pod.es, 'big')}${slowBtn(pod.es)}</div>
     </header>
-    ${installHTML()}
-    <a class="speak-entry" href="#/speak/mix">
-      <span class="speak-entry-icon">${ICON_MIC}</span>
-      <span><strong>Тренировать произношение</strong><span>Слушаешь фразу, говоришь сам, приложение проверяет</span></span>
-    </a>
-    ${due ? `<a class="review" href="#/cards/review"><strong>Повторить ${due} ${plural(due, 'карточку', 'карточки', 'карточек')}</strong><span>Пора освежить их в памяти</span></a>` : ''}
-    <section>
-      <div class="sec-head"><h2>Темы</h2><p>Выучено ${learned} из ${items.length}</p></div>
-      <ul class="tiles">
-        ${TOPICS.map((t, i) => {
-          const n = t.items.filter((x) => store.isLearned(x.id)).length;
-          return `<li><a class="tile c${i % 5}" href="#/t/${t.id}">
-            <span class="tile-es" lang="es">${esc(t.es)}</span>
-            <span class="tile-ru">${esc(t.ru)}</span>
-            <span class="meter" aria-hidden="true"><i style="width:${(n / t.items.length) * 100}%"></i></span>
-            <span class="tile-n">${n} из ${t.items.length}</span>
-          </a></li>`;
-        }).join('')}
-      </ul>
+    <section class="topics">
+      <div class="sec-head"><h2>Темы</h2><p>${TOPICS.length} ${plural(TOPICS.length, 'тема', 'темы', 'тем')}, ${ALL.length} слов и фраз</p></div>
+      <div class="chips" role="tablist" aria-label="Сферы">
+        <button type="button" class="chip" role="tab" aria-selected="${!sphere}" data-sphere="">Все</button>
+        ${SPHERES.map((s) => `<button type="button" class="chip" role="tab" aria-selected="${sphere === s.id}" data-sphere="${s.id}">${esc(s.ru)}</button>`).join('')}
+      </div>
+      ${shown
+        .map((s) => {
+          const list = TOPICS.filter((t) => t.sphere === s.id);
+          return `<div class="sphere">
+            ${sphere ? '' : `<h3 class="sphere-title">${esc(s.ru)}</h3>`}
+            <ul class="tiles">${list.map((t) => tileHTML(t, n++)).join('')}</ul>
+          </div>`;
+        })
+        .join('')}
     </section>`;
+
   view.onclick = (e) => {
-    if (e.target.closest('[data-act="install"]')) install();
+    if (e.target.closest('[data-act="install"]')) return install();
+    const chip = e.target.closest('[data-sphere]');
+    if (chip) {
+      store.setSettings({ sphere: chip.dataset.sphere });
+      const y = view.querySelector('.topics').offsetTop - 12;
+      home();
+      window.scrollTo(0, y);
+    }
   };
 }
 
-function phraseRow(it, { removable = false } = {}) {
-  const learned = store.isLearned(it.id);
-  return `<li class="row${learned ? ' is-learned' : ''}">
-    <div class="row-main">
-      <p class="row-es" lang="es">${phraseHTML(it.es)}${learned ? '<span class="done" title="Выучено">выучено</span>' : ''}</p>
-      <p class="tr">${trHTML(it)}</p>
-      <p class="row-ru">${esc(it.ru)}</p>
-      ${extraHTML(it)}
-      ${removable ? `<button type="button" class="del" data-del="${esc(it.id)}">Удалить</button>` : ''}
-    </div>
-    ${soundBtn(it.es)}
-  </li>`;
-}
-
+// ---------- Тема ----------
 function trainingButtons(src) {
-  return `<div class="actions">
-      <a class="btn primary" href="#/cards/${src}">Учить карточки</a>
-      <a class="btn" href="#/quiz/${src}">Проверить себя</a>
+  return `<a class="btn primary big-start" href="#/lesson/${src}">Начать урок</a>
+    <div class="actions">
+      <a class="btn" href="#/cards/${src}">Карточки</a>
       <a class="btn speak" href="#/speak/${src}">${ICON_MIC}Произношение</a>
     </div>`;
 }
 
 function topicView(id) {
-  const t = TOPICS.find((x) => x.id === id);
+  const t = topicById(id);
   if (!t) return go('#/');
+  const sphere = SPHERES.find((s) => s.id === t.sphere);
   view.innerHTML = `
     ${backLink('#/', 'Темы')}
     <header class="page-head">
+      <p class="sub">${esc(sphere ? sphere.ru : '')}</p>
       <h1 class="es-title" lang="es">${esc(t.es)}</h1>
-      <p class="sub">${esc(t.ru)}, ${t.items.length} ${plural(t.items.length, 'фраза', 'фразы', 'фраз')}</p>
+      <p class="sub">${esc(t.ru)}, ${t.items.length} ${plural(t.items.length, 'слово', 'слова', 'слов')} и фраз</p>
     </header>
     ${trainingButtons(t.id)}
-    <ul class="phrases">${t.items.map((it) => phraseRow(it)).join('')}</ul>`;
-  view.onclick = null;
+    <ul class="phrases">${t.items.map((it) => phraseRow(it, { addable: true })).join('')}</ul>`;
+  view.onclick = (e) => addFromDictionary(e, () => topicView(id));
 }
 
+function addFromDictionary(e, rerender) {
+  const add = e.target.closest('[data-add]');
+  if (!add) return false;
+  const it = ALL.find((x) => x.id === add.dataset.add);
+  if (!it) return false;
+  const extra = {};
+  ['spain', 'note', 'tr'].forEach((k) => it[k] && (extra[k] = it[k]));
+  store.addMine(it.es, it.ru, extra);
+  toast(`Добавлено в мои слова: ${it.es}`);
+  const y = window.scrollY;
+  rerender();
+  window.scrollTo(0, y);
+  return true;
+}
+
+// ---------- Карточки ----------
 function esFace(it) {
   return `<p class="card-es" lang="es">${phraseHTML(it.es)}</p>
     <p class="tr">${trHTML(it)}</p>
@@ -237,13 +193,12 @@ function cardsView(src) {
   if (!s) return go('#/');
   if (!s.items.length) {
     view.innerHTML = emptyHTML(s, src === 'mine' ? 'Сначала добавь хотя бы одно слово.' : 'Сейчас нечего повторять. Загляни завтра!');
-    view.onclick = null;
     return;
   }
   const items =
     src === 'review'
       ? shuffle(s.items)
-      : [...shuffle(s.items.filter((i) => !store.isLearned(i.id))), ...shuffle(s.items.filter((i) => store.isLearned(i.id)))];
+      : [...shuffle(s.items.filter((i) => !store.isLearned(i.id))), ...shuffle(s.items.filter((i) => store.isLearned(i.id)))].slice(0, 20);
   let idx = 0;
   let known = 0;
   let open = false;
@@ -272,21 +227,21 @@ function cardsView(src) {
             : '<button type="button" class="btn primary wide" data-act="show">Показать ответ</button>'
         }
       </div>`;
-    // Озвучиваем испанский, как только он появился на экране.
-    if (first === 'es' ? !open : open) {
-      say(it.es, view.querySelector('.card .snd'), undefined, true);
-    }
+    if (first === 'es' ? !open : open) say(it.es, view.querySelector('.card .snd'), undefined, true);
   }
 
   function finish() {
+    const xp = Math.min(10, known);
+    if (xp) stats.addXP(xp);
+    sfx.finish();
     view.innerHTML = `
       ${backLink(s.back, s.title)}
       <div class="result">
         <p class="result-big" lang="es">¡Listo!</p>
-        <p class="result-text">Знаешь ${known} из ${items.length}. Карточки, которые ты ещё учишь, вернутся при повторении.</p>
+        <p class="result-text">Знаешь ${known} из ${items.length}${xp ? `, +${xp} очков` : ''}. Карточки, которые ты ещё учишь, вернутся при повторении.</p>
         <div class="actions col">
           <button type="button" class="btn primary" data-act="again">Пройти ещё раз</button>
-          <a class="btn" href="#/quiz/${src}">Проверить себя</a>
+          <a class="btn" href="#/lesson/${src}">Начать урок</a>
         </div>
       </div>`;
   }
@@ -312,378 +267,102 @@ function cardsView(src) {
   draw();
 }
 
-// ---------- Проверка ----------
-function normalize(s) {
-  return s
-    .toLowerCase()
-    .replace(/[¿?¡!.,;:«»"'…]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-const stripAccents = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
+// ---------- Мои слова и словарь ----------
+const isCyrillic = (s) => /[а-яё]/i.test(s);
 
-function checkWritten(input, answer) {
-  const a = normalize(input);
-  const b = normalize(answer);
-  if (a === b) return 'exact';
-  if (stripAccents(a) === stripAccents(b)) return 'accents';
-  return 'wrong';
-}
-
-function makeOptions(it, pool, key) {
-  const seen = new Set([it[key]]);
-  const out = [it];
-  for (const x of [...shuffle(pool), ...shuffle(ALL)]) {
-    if (out.length === 4) break;
-    if (!seen.has(x[key])) {
-      seen.add(x[key]);
-      out.push(x);
-    }
-  }
-  return shuffle(out);
-}
-
-function quizView(src) {
-  const s = source(src);
-  if (!s) return go('#/');
-  if (!s.items.length) {
-    view.innerHTML = emptyHTML(s, src === 'mine' ? 'Сначала добавь хотя бы одно слово.' : 'Сейчас нечего проверять.');
-    view.onclick = null;
-    return;
-  }
-  const canListen = speech.supported() && speech.ready();
-  const types = canListen ? ['choose', 'write', 'listen'] : ['choose', 'write'];
-  const qs = shuffle(s.items)
-    .slice(0, QUIZ_LENGTH)
-    .map((it, i) => {
-      const type = types[(i + Math.floor(Math.random() * types.length)) % types.length];
-      return { it, type, options: type === 'write' ? null : makeOptions(it, s.items, type === 'choose' ? 'es' : 'ru') };
-    });
-  let idx = 0;
-  let score = 0;
-  let answered = null; // { ok, verdict, picked }
-  const mistakes = [];
-
-  function promptHTML(q) {
-    if (q.type === 'choose') return `<p class="q-label">Как сказать по-испански?</p><p class="q-ru">${esc(q.it.ru)}</p>`;
-    if (q.type === 'listen')
-      return `<p class="q-label">Послушай и выбери перевод</p><div class="snd-row center">${soundBtn(q.it.es, 'big')}${slowBtn(q.it.es)}</div>`;
-    return `<p class="q-label">Напиши по-испански</p><p class="q-ru">${esc(q.it.ru)}</p>`;
-  }
-
-  function answerHTML(q) {
-    if (q.type === 'write') {
-      return `<form class="write" autocomplete="off">
-        <input name="answer" lang="es" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Пиши здесь" aria-label="Ответ по-испански" ${answered ? `disabled value="${esc(answered.text || '')}"` : ''}>
-        <div class="accents">${ACCENT_KEYS.map((c) => `<button type="button" data-ins="${c}" ${answered ? 'disabled' : ''}>${c}</button>`).join('')}</div>
-        ${answered ? '' : '<button class="btn primary wide">Проверить</button>'}
-      </form>`;
-    }
-    const key = q.type === 'choose' ? 'es' : 'ru';
-    return `<div class="options">${q.options
-      .map((o) => {
-        let cls = '';
-        if (answered) {
-          if (o.id === q.it.id) cls = 'right';
-          else if (o.id === answered.picked) cls = 'wrong';
-        }
-        return `<button type="button" class="opt ${cls}" data-pick="${esc(o.id)}" ${answered ? 'disabled' : ''} ${key === 'es' ? 'lang="es"' : ''}>${esc(o[key])}</button>`;
-      })
-      .join('')}</div>`;
-  }
-
-  function feedbackHTML(q) {
-    if (!answered) return '';
-    const head = answered.ok
-      ? answered.verdict === 'accents'
-        ? '<p class="fb-title">Почти! Проверь ударения и ñ</p>'
-        : '<p class="fb-title" lang="es">¡Correcto!</p>'
-      : '<p class="fb-title">Правильный ответ:</p>';
-    return `<div class="feedback ${answered.ok ? 'ok' : 'bad'}">
-      ${head}
-      <div class="fb-answer">
-        <div><p class="fb-es" lang="es">${phraseHTML(q.it.es)}</p><p class="tr">${trHTML(q.it)}</p><p class="fb-ru">${esc(q.it.ru)}</p></div>
-        ${soundBtn(q.it.es)}
-      </div>
-      <button type="button" class="btn primary wide" data-act="next">${idx + 1 < qs.length ? 'Дальше' : 'Результат'}</button>
-    </div>`;
-  }
-
-  function draw() {
-    if (idx >= qs.length) return finish();
-    const q = qs[idx];
-    view.innerHTML = `
-      ${backLink(s.back, s.title)}
-      <div class="deck-top"><span class="count">Вопрос ${idx + 1} из ${qs.length}</span><span class="count">Верно: ${score}</span></div>
-      <div class="bar" aria-hidden="true"><i style="width:${(idx / qs.length) * 100}%"></i></div>
-      <section class="quiz">${promptHTML(q)}${answerHTML(q)}${feedbackHTML(q)}</section>`;
-    if (q.type === 'write' && !answered) view.querySelector('input[name=answer]').focus();
-    if (q.type === 'listen' && !answered) say(q.it.es, view.querySelector('.quiz .snd'), undefined, true);
-    if (answered) view.querySelector('.feedback [data-act=next]').focus({ preventScroll: true });
-  }
-
-  function answer(ok, verdict, picked, text) {
-    const q = qs[idx];
-    answered = { ok, verdict, picked, text };
-    if (ok) score++;
-    else mistakes.push(q.it);
-    store.mark(q.it.id, ok);
-    draw();
-    view.querySelector('.feedback').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    say(q.it.es, view.querySelector('.feedback .snd'), undefined, true);
-  }
-
-  function finish() {
-    const pct = score / qs.length;
-    const [es, ru] =
-      pct >= 0.9 ? ['¡Excelente!', 'Отлично!'] : pct >= 0.6 ? ['¡Muy bien!', 'Очень хорошо!'] : ['¡Sigue así!', 'Продолжай в том же духе!'];
-    view.innerHTML = `
-      ${backLink(s.back, s.title)}
-      <div class="result">
-        <p class="result-score"><strong>${score}</strong> из ${qs.length}</p>
-        <p class="result-big" lang="es">${es}</p>
-        <p class="result-text">${ru}</p>
-        ${
-          mistakes.length
-            ? `<h2 class="mist-title">Повтори эти фразы</h2><ul class="phrases">${mistakes.map((it) => phraseRow(it)).join('')}</ul>`
-            : ''
-        }
-        <div class="actions col">
-          <button type="button" class="btn primary" data-act="again">Пройти ещё раз</button>
-          <a class="btn" href="#/cards/${src}">Учить карточки</a>
-        </div>
-      </div>`;
-  }
-
-  view.onclick = (e) => {
-    const ins = e.target.closest('[data-ins]');
-    if (ins) return insertChar(view.querySelector('input[name=answer]'), ins.dataset.ins);
-    const pick = e.target.closest('[data-pick]');
-    if (pick && !answered) {
-      const ok = pick.dataset.pick === qs[idx].it.id;
-      return answer(ok, ok ? 'exact' : 'wrong', pick.dataset.pick);
-    }
-    const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'next') {
-      idx++;
-      answered = null;
-      draw();
-    }
-    if (act === 'again') quizView(src);
-  };
-  view.onsubmit = (e) => {
-    e.preventDefault();
-    if (answered) return;
-    const value = e.target.answer?.value || '';
-    if (!value.trim()) return;
-    const verdict = checkWritten(value, qs[idx].it.es);
-    answer(verdict !== 'wrong', verdict, null, value);
-  };
-  draw();
-}
-
-function insertChar(input, ch) {
-  if (!input) return;
-  const start = input.selectionStart ?? input.value.length;
-  const end = input.selectionEnd ?? input.value.length;
-  input.value = input.value.slice(0, start) + ch + input.value.slice(end);
-  input.focus();
-  input.setSelectionRange(start + ch.length, start + ch.length);
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
-// ---------- Произношение ----------
-const SPEAK_ERRORS = {
-  'no-permission': 'Разреши доступ к микрофону, чтобы тренировать произношение.',
-  'no-speech': 'Ничего не услышал. Нажми на микрофон и скажи фразу чуть громче.',
-  network: 'Для распознавания нужен интернет или скачанный испанский пакет. Инструкция в «Настройках».',
-  unavailable: 'На этом телефоне нет распознавания речи. Установи приложение Google из Play Маркета.',
-  busy: 'Микрофон занят. Попробуй ещё раз через секунду.',
-  other: 'Не получилось распознать. Попробуй ещё раз.',
-};
-
-function verdict(score) {
-  if (score >= 0.9) return ['¡Perfecto!', 'Звучит отлично'];
-  if (score >= 0.6) return ['¡Casi!', 'Почти. Повтори слова, выделенные розовым'];
-  return ['Otra vez', 'Послушай медленно и попробуй ещё раз'];
-}
-
-function speakView(src) {
-  const s = source(src);
-  if (!s) return go('#/');
-  if (!s.items.length) {
-    view.innerHTML = emptyHTML(s, 'Сначала добавь хотя бы одно слово.');
-    return;
-  }
-  const items = src === 'mix' ? s.items : shuffle(s.items).slice(0, 15);
-  const best = new Array(items.length).fill(0);
-  let idx = 0;
-  let phase = 'idle'; // idle | listening | result | error
-  let result = null;
-  let error = '';
-
-  function wordsHTML(words) {
-    return words.map((w) => `<span class="${w.ok ? 'w-ok' : 'w-miss'}">${esc(w.text)}</span>`).join(' ');
-  }
-
-  function micHTML() {
-    if (!speech.canRecognize()) return `<p class="speak-msg">${SPEAK_ERRORS.unavailable}</p>`;
-    const listening = phase === 'listening';
-    const hint = listening ? 'Говори…' : phase === 'result' ? 'Нажми, чтобы сказать ещё раз' : 'Нажми и скажи фразу';
-    return `<button type="button" class="mic${listening ? ' listening' : ''}" data-act="mic" aria-label="${listening ? 'Остановить' : 'Сказать фразу'}">${ICON_MIC}</button>
-      <p class="mic-hint" aria-live="polite">${hint}</p>`;
-  }
-
-  function resultHTML() {
-    if (phase === 'error') return `<p class="speak-msg" role="alert">${esc(error)}</p>`;
-    if (phase !== 'result') return '';
-    const [es, ru] = verdict(result.score);
-    return `<div class="speak-result ${result.score >= 0.9 ? 'good' : result.score >= 0.6 ? 'mid' : 'low'}">
-        <p class="sr-score">${Math.round(result.score * 100)}%</p>
-        <div><p class="sr-title" lang="es">${es}</p><p class="sr-text">${ru}</p></div>
-      </div>
-      <p class="heard">Я услышал: <span lang="es">«${esc(result.heard)}»</span></p>
-      <button type="button" class="btn primary wide" data-act="next">${idx + 1 < items.length ? 'Следующая фраза' : 'Результат'}</button>`;
-  }
-
-  function draw() {
-    if (idx >= items.length) return finish();
-    const it = items[idx];
-    view.innerHTML = `
-      ${backLink(s.back, s.title)}
-      <div class="deck-top">
-        <span class="count">Фраза ${idx + 1} из ${items.length}</span>
-        ${phase === 'result' ? '' : '<button type="button" class="switch" data-act="skip">Пропустить</button>'}
-      </div>
-      <div class="bar" aria-hidden="true"><i style="width:${(idx / items.length) * 100}%"></i></div>
-      <article class="card speak-card">
-        <p class="speak-label">Послушай и повтори</p>
-        <p class="card-es" lang="es">${phase === 'result' ? wordsHTML(result.words) : phraseHTML(it.es)}</p>
-        <p class="tr">${trHTML(it)}</p>
-        <p class="speak-ru">${esc(it.ru)}</p>
-        <div class="snd-row">${soundBtn(it.es, 'big')}${slowBtn(it.es)}</div>
-      </article>
-      <div class="mic-area">${micHTML()}</div>
-      ${resultHTML()}`;
-  }
-
-  async function listen() {
-    phase = 'listening';
-    draw();
-    try {
-      const alternatives = await speech.recognize();
-      if (!view.querySelector('.speak-card')) return; // ушли с экрана
-      result = bestMatch(items[idx].es, alternatives);
-      best[idx] = Math.max(best[idx], result.score);
-      phase = 'result';
-    } catch (err) {
-      if (!view.querySelector('.speak-card')) return;
-      phase = 'error';
-      error = SPEAK_ERRORS[err.message] || SPEAK_ERRORS.other;
-    }
-    draw();
-    if (phase === 'result') view.querySelector('.speak-result').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }
-
-  function finish() {
-    const avg = best.reduce((a, b) => a + b, 0) / items.length;
-    const weak = items.filter((_, i) => best[i] < 0.9);
-    const [es, ru] = verdict(avg);
-    view.innerHTML = `
-      ${backLink(s.back, s.title)}
-      <div class="result">
-        <p class="result-score"><strong>${Math.round(avg * 100)}%</strong> средний результат</p>
-        <p class="result-big" lang="es">${es}</p>
-        <p class="result-text">${ru}</p>
-        ${weak.length ? `<h2 class="mist-title">Потренируй ещё</h2><ul class="phrases">${weak.map((it) => phraseRow(it)).join('')}</ul>` : ''}
-        <div class="actions col">
-          <button type="button" class="btn primary" data-act="again">Ещё раз</button>
-          <a class="btn" href="${s.back}">Готово</a>
-        </div>
-      </div>`;
-  }
-
-  view.onclick = (e) => {
-    const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'mic') {
-      if (phase === 'listening') speech.stopRecognizing();
-      else listen();
-    }
-    if (act === 'next' || act === 'skip') {
-      idx++;
-      phase = 'idle';
-      result = null;
-      draw();
-      if (idx < items.length) say(items[idx].es, view.querySelector('.speak-card .snd'), undefined, true);
-    }
-    if (act === 'again') speakView(src);
-  };
-  draw();
-  say(items[0].es, view.querySelector('.speak-card .snd'), undefined, true);
-}
-
-// ---------- Мои слова ----------
-function mineView() {
+function mineView(query = '') {
   const list = store.getMine();
   view.innerHTML = `
     <header class="page-head">
       <h1 class="es-title" lang="es">Mis palabras</h1>
-      <p class="sub">Слова и фразы, которые ты добавляешь сам</p>
+      <p class="sub">Найди слово в словаре и добавь к себе</p>
     </header>
-    <form class="add" autocomplete="off">
-      <label>По-испански
-        <input name="es" lang="es" required autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Например: la playa">
-      </label>
-      <div class="accents">${ACCENT_KEYS.map((c) => `<button type="button" data-ins="${c}">${c}</button>`).join('')}</div>
-      <div class="preview" hidden>
-        <p class="tr"></p>
-        <button type="button" class="slow" data-say="">Послушать</button>
-      </div>
-      <label>Перевод
-        <input name="ru" required placeholder="Например: пляж">
-      </label>
-      <button class="btn primary wide">Добавить</button>
-    </form>
-    ${
-      list.length
-        ? `<div class="sec-head"><h2>${list.length} ${plural(list.length, 'слово', 'слова', 'слов')}</h2></div>
-           ${trainingButtons('mine')}
-           <ul class="phrases">${list.map((it) => phraseRow(it, { removable: true })).join('')}</ul>`
-        : '<p class="empty-note">Здесь пока пусто. Добавь слово, которое хочешь выучить: услышал в песне, увидел в меню, понадобилось в поездке.</p>'
-    }`;
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      <input type="search" name="q" value="${esc(query)}" placeholder="Слово по-русски или по-испански" aria-label="Поиск по словарю" autocomplete="off" autocorrect="off" spellcheck="false">
+    </div>
+    <div class="results" aria-live="polite"></div>
+    <div class="mine-list">
+      ${
+        list.length
+          ? `<div class="sec-head"><h2>Мои слова: ${list.length}</h2></div>
+             ${trainingButtons('mine')}
+             <ul class="phrases">${list.map((it) => phraseRow(it, { removable: true })).join('')}</ul>`
+          : '<p class="empty-note">Здесь пока пусто. Напиши слово по-русски, например «пляж», и нажми «В мои слова».</p>'
+      }
+    </div>`;
 
-  const form = view.querySelector('form.add');
-  const esInput = form.elements.es;
-  const preview = form.querySelector('.preview');
-  esInput.addEventListener('input', () => {
-    const v = esInput.value.trim();
-    preview.hidden = !v;
-    if (!v) return;
-    preview.querySelector('.tr').innerHTML = trHTML({ es: v });
-    preview.querySelector('[data-say]').dataset.say = v;
-  });
+  const input = view.querySelector('input[name=q]');
+  const results = view.querySelector('.results');
+
+  function manualForm(q) {
+    const ru = isCyrillic(q) ? q : '';
+    const es = isCyrillic(q) ? '' : q;
+    return `<form class="add" autocomplete="off">
+        <p class="add-title">${q ? 'В словаре этого нет. Добавь сам:' : 'Добавить своё слово'}</p>
+        <label>По-испански
+          <input name="es" lang="es" required value="${esc(es)}" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Например: la playa">
+        </label>
+        ${accentKeysHTML()}
+        <div class="preview" hidden><p class="tr"></p><button type="button" class="slow" data-say="">Послушать</button></div>
+        <label>Перевод
+          <input name="ru" required value="${esc(ru)}" placeholder="Например: пляж">
+        </label>
+        <button class="btn primary wide">Добавить</button>
+      </form>`;
+  }
+
+  function update() {
+    const q = input.value.trim();
+    const found = q ? searchDictionary(q) : [];
+    results.innerHTML = q
+      ? found.length
+        ? `<ul class="phrases">${found.map((it) => phraseRow(it, { addable: true, topicName: topicById(it.topic)?.ru })).join('')}</ul>
+           <details class="manual"><summary>Нет нужного? Добавить своё слово</summary>${manualForm(q)}</details>`
+        : manualForm(q)
+      : '';
+    const form = results.querySelector('form.add');
+    if (form) {
+      const es = form.elements.es;
+      const preview = form.querySelector('.preview');
+      const sync = () => {
+        const v = es.value.trim();
+        preview.hidden = !v;
+        if (!v) return;
+        preview.querySelector('.tr').innerHTML = trHTML({ es: v });
+        preview.querySelector('[data-say]').dataset.say = v;
+      };
+      es.addEventListener('input', sync);
+      sync();
+    }
+  }
+  input.addEventListener('input', update);
+  update();
+  if (query) input.focus();
 
   view.onclick = (e) => {
     const ins = e.target.closest('[data-ins]');
-    if (ins) return insertChar(esInput, ins.dataset.ins);
+    if (ins) return insertChar(view.querySelector('form.add input[name=es]'), ins.dataset.ins);
+    if (addFromDictionary(e, () => mineView(input.value))) return;
     const del = e.target.closest('[data-del]');
     if (del) {
       const it = list.find((w) => w.id === del.dataset.del);
       if (it && confirm(`Удалить «${it.es}»?`)) {
         store.removeMine(it.id);
-        mineView();
+        mineView(input.value);
       }
     }
   };
   view.onsubmit = (e) => {
     e.preventDefault();
+    const form = e.target;
+    if (!form.matches('form.add')) return;
     const es = form.elements.es.value.trim();
     const ru = form.elements.ru.value.trim();
     if (!es || !ru) return;
     store.addMine(es, ru);
     toast(`Добавлено: ${es}`);
-    mineView();
-    view.querySelector('input[name=es]').focus();
+    mineView('');
   };
 }
 
@@ -692,6 +371,7 @@ function settingsView() {
   const st = store.getSettings();
   const voices = speech.spanishVoices();
   const cur = speech.currentVoice();
+  const goal = stats.getGoal();
   let voiceHTML;
   if (speech.isNative) {
     voiceHTML = speech.ready()
@@ -718,6 +398,15 @@ function settingsView() {
       <p class="sub">Настройки</p>
     </header>
     ${installHTML()}
+    <section class="panel">
+      <h2>Цель на день</h2>
+      <p>Сколько очков набирать каждый день. Урок даёт 10–15 очков.</p>
+      <fieldset class="seg four">
+        <legend class="visually-hidden">Цель на день</legend>
+        ${stats.GOALS.map((g) => `<label><input type="radio" name="goal" value="${g}" ${g === goal ? 'checked' : ''}><span>${g}</span></label>`).join('')}
+      </fieldset>
+      <label class="toggle"><input type="checkbox" name="sfx" ${st.sfx ? 'checked' : ''}><span>Звуки правильных и неправильных ответов</span></label>
+    </section>
     <section class="panel">
       <h2>Произношение</h2>
       ${voiceHTML}
@@ -750,7 +439,7 @@ function settingsView() {
     </section>
     <section class="panel">
       <h2>Прогресс</h2>
-      <p>Сбросить отметки «Знаю» по всем карточкам. Твои слова останутся.</p>
+      <p>Сбросить отметки «Знаю» по всем карточкам. Твои слова, очки и серия дней останутся.</p>
       <button type="button" class="btn danger wide" data-act="reset">Сбросить прогресс</button>
     </section>`;
 
@@ -761,6 +450,13 @@ function settingsView() {
   view.querySelectorAll('input[name=speed]').forEach((r) =>
     r.addEventListener('change', () => store.setSettings({ slow: r.value === 'slow' })),
   );
+  view.querySelectorAll('input[name=goal]').forEach((r) =>
+    r.addEventListener('change', () => stats.setGoal(Number(r.value))),
+  );
+  view.querySelector('input[name=sfx]').addEventListener('change', (e) => {
+    store.setSettings({ sfx: e.target.checked });
+    if (e.target.checked) sfx.correct();
+  });
   view.onclick = (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'install') install();
@@ -770,7 +466,6 @@ function settingsView() {
       toast('Прогресс сброшен');
     }
   };
-  view.onsubmit = null;
 }
 
 // Голоса на Android подгружаются не сразу — обновим настройки, когда появятся.
@@ -782,20 +477,17 @@ speech.onVoices(() => {
 const routes = [
   [/^#?\/?$/, home],
   [/^#\/t\/([\w-]+)$/, topicView],
+  [/^#\/lesson\/([\w-]+)$/, lessonView],
+  [/^#\/quiz\/([\w-]+)$/, (src) => go(`#/lesson/${src}`)],
   [/^#\/cards\/([\w-]+)$/, cardsView],
-  [/^#\/quiz\/([\w-]+)$/, quizView],
   [/^#\/speak\/([\w-]+)$/, speakView],
-  [/^#\/mine$/, mineView],
+  [/^#\/mine$/, () => mineView('')],
   [/^#\/settings$/, settingsView],
 ];
 
-function go(hash) {
-  location.hash = hash;
-}
-
 function activeTab(hash) {
   if (hash.startsWith('#/settings')) return 'settings';
-  if (hash.startsWith('#/mine') || /\/(cards|quiz|speak)\/mine$/.test(hash)) return 'mine';
+  if (hash.startsWith('#/mine') || /\/(cards|lesson|speak)\/mine$/.test(hash)) return 'mine';
   return 'home';
 }
 
@@ -803,6 +495,7 @@ function render() {
   const hash = location.hash || '#/';
   const route = routes.find(([re]) => re.test(hash));
   if (!route) return go('#/');
+  document.body.classList.remove('in-lesson');
   view.onclick = null;
   view.onsubmit = null;
   route[1](...hash.match(route[0]).slice(1));

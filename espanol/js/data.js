@@ -1,9 +1,25 @@
 // База фраз. Вариант — латиноамериканский.
 // spain — как говорят в Испании, если иначе; note — подсказка; tr — ручная транскрипция.
 
-export const TOPICS = [
+import { WORD_TOPICS } from './words.js';
+
+export const SPHERES = [
+  { id: 'frases', ru: 'Общение' },
+  { id: 'viaje', ru: 'Поездки' },
+  { id: 'comida', ru: 'Еда' },
+  { id: 'compras', ru: 'Покупки' },
+  { id: 'gente', ru: 'Люди' },
+  { id: 'casa', ru: 'Дом и вещи' },
+  { id: 'tiempo', ru: 'Время и погода' },
+  { id: 'naturaleza', ru: 'Природа' },
+  { id: 'ocio', ru: 'Отдых' },
+  { id: 'trabajo', ru: 'Работа и учёба' },
+  { id: 'base', ru: 'Основа языка' },
+];
+
+const PHRASE_TOPICS = [
   {
-    id: 'saludos', es: 'Saludos', ru: 'Приветствия',
+    id: 'saludos', sphere: 'frases', es: 'Saludos', ru: 'Приветствия',
     items: [
       ['Hola', 'Привет / Здравствуйте'],
       ['Buenos días', 'Доброе утро, добрый день (до обеда)'],
@@ -23,7 +39,7 @@ export const TOPICS = [
     ],
   },
   {
-    id: 'cortesia', es: 'Cortesía', ru: 'Вежливость',
+    id: 'cortesia', sphere: 'frases', es: 'Cortesía', ru: 'Вежливость',
     items: [
       ['Por favor', 'Пожалуйста (прошу)'],
       ['Gracias', 'Спасибо'],
@@ -41,7 +57,7 @@ export const TOPICS = [
     ],
   },
   {
-    id: 'basico', es: 'Lo básico', ru: 'Самые нужные слова',
+    id: 'basico', sphere: 'base', es: 'Lo básico', ru: 'Самые нужные слова',
     items: [
       ['Yo', 'Я'],
       ['Tú', 'Ты'],
@@ -63,7 +79,7 @@ export const TOPICS = [
     ],
   },
   {
-    id: 'conocer', es: 'Conocerse', ru: 'Знакомство',
+    id: 'conocer', sphere: 'frases', es: 'Conocerse', ru: 'Знакомство',
     items: [
       ['¿Cómo te llamas?', 'Как тебя зовут?'],
       ['Me llamo Pablo', 'Меня зовут Пабло'],
@@ -83,7 +99,7 @@ export const TOPICS = [
     ],
   },
   {
-    id: 'numeros', es: 'Números', ru: 'Числа',
+    id: 'numeros', sphere: 'tiempo', es: 'Números', ru: 'Числа',
     items: [
       ['Cero', '0'], ['Uno', '1'], ['Dos', '2'], ['Tres', '3'], ['Cuatro', '4'],
       ['Cinco', '5'], ['Seis', '6'], ['Siete', '7'], ['Ocho', '8'], ['Nueve', '9'],
@@ -92,7 +108,7 @@ export const TOPICS = [
     ],
   },
   {
-    id: 'tiempo', es: 'Días y horas', ru: 'Время и дни',
+    id: 'tiempo', sphere: 'tiempo', es: 'Días y horas', ru: 'Время и дни',
     items: [
       ['¿Qué hora es?', 'Который час?'],
       ['Son las tres', 'Сейчас три часа'],
@@ -113,7 +129,7 @@ export const TOPICS = [
     ],
   },
   {
-    id: 'comida', es: 'Comida', ru: 'В кафе',
+    id: 'comida', sphere: 'comida', es: 'Comida', ru: 'В кафе',
     items: [
       ['Una mesa para dos, por favor', 'Столик на двоих, пожалуйста'],
       ['El menú, por favor', 'Меню, пожалуйста', { spain: 'La carta, por favor' }],
@@ -133,7 +149,7 @@ export const TOPICS = [
     ],
   },
   {
-    id: 'ciudad', es: 'La ciudad', ru: 'В городе',
+    id: 'ciudad', sphere: 'viaje', es: 'La ciudad', ru: 'В городе',
     items: [
       ['¿Dónde está el baño?', 'Где туалет?'],
       ['¿Dónde está la estación?', 'Где вокзал?'],
@@ -155,7 +171,7 @@ export const TOPICS = [
     ],
   },
   {
-    id: 'compras', es: 'De compras', ru: 'Покупки',
+    id: 'compras', sphere: 'compras', es: 'De compras', ru: 'Покупки',
     items: [
       ['¿Cuánto cuesta?', 'Сколько стоит?'],
       ['Es muy caro', 'Это очень дорого'],
@@ -172,7 +188,7 @@ export const TOPICS = [
     ],
   },
   {
-    id: 'hotel', es: 'El hotel', ru: 'Отель',
+    id: 'hotel', sphere: 'viaje', es: 'El hotel', ru: 'Отель',
     items: [
       ['Tengo una reserva', 'У меня бронь'],
       ['Una habitación', 'Номер, комната'],
@@ -185,7 +201,7 @@ export const TOPICS = [
     ],
   },
   {
-    id: 'charla', es: 'Charlar', ru: 'Разговор',
+    id: 'charla', sphere: 'frases', es: 'Charlar', ru: 'Разговор',
     items: [
       ['¡Qué bonito!', 'Как красиво!'],
       ['Me encanta este lugar', 'Я обожаю это место'],
@@ -202,7 +218,7 @@ export const TOPICS = [
     ],
   },
   {
-    id: 'ayuda', es: 'Emergencias', ru: 'Помощь',
+    id: 'ayuda', sphere: 'viaje', es: 'Emergencias', ru: 'Помощь',
     items: [
       ['¡Ayuda!', 'Помогите!'],
       ['¡Cuidado!', 'Осторожно!'],
@@ -215,7 +231,13 @@ export const TOPICS = [
       ['Perdí mi pasaporte', 'Я потерял паспорт'],
     ],
   },
-].map((t) => ({
+];
+
+const ORDER = SPHERES.map((s) => s.id);
+
+export const TOPICS = [...PHRASE_TOPICS, ...WORD_TOPICS]
+  .sort((a, b) => ORDER.indexOf(a.sphere) - ORDER.indexOf(b.sphere))
+  .map((t) => ({
   ...t,
   items: t.items.map(([es, ru, extra = {}], i) => ({ id: `${t.id}-${i}`, es, ru, ...extra })),
 }));
