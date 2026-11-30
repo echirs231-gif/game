@@ -81,11 +81,12 @@ function stopActive() {
   stop?.();
 }
 
-export function speak(text, { slow, onstart, onend } = {}) {
+export function speak(text, { slow, pitch = 1, onstart, onend } = {}) {
   const clean = text.replace(/[¿¡]/g, '');
   const isSlow = slow ?? getSettings().slow;
   const rate = isSlow ? 0.6 : 0.9;
   stopActive();
+  stopClip();
   const handle = { onend };
   active = handle;
   const finish = () => {
@@ -98,7 +99,8 @@ export function speak(text, { slow, onstart, onend } = {}) {
   if (native) {
     nativeHandlers['tts-start'] = () => onstart?.();
     nativeHandlers['tts-end'] = finish;
-    native.speak(clean, rate);
+    if (native.speakPitch) native.speakPitch(clean, rate, pitch);
+    else native.speak(clean, rate);
     return true;
   }
   if (!synth) {
@@ -111,11 +113,43 @@ export function speak(text, { slow, onstart, onend } = {}) {
   if (voice) u.voice = voice;
   u.lang = voice ? voice.lang : 'es-US';
   u.rate = rate;
+  u.pitch = pitch;
   u.onstart = () => onstart?.();
   u.onend = finish;
   u.onerror = finish;
   synth.speak(u);
   return true;
+}
+
+// ---------- Записи носителей (mp3 внутри приложения) ----------
+let clip = null;
+
+function stopClip() {
+  if (!clip) return;
+  const c = clip;
+  clip = null;
+  c.audio.pause();
+  c.done?.();
+}
+
+export function playClip(src, { onstart, onend } = {}) {
+  stopActive();
+  stopClip();
+  if (synth) synth.cancel();
+  if (native) native.stopSpeaking?.();
+  const audio = new Audio(src);
+  const c = { audio, done: onend };
+  clip = c;
+  const finish = () => {
+    if (clip === c) clip = null;
+    const d = c.done;
+    c.done = null;
+    d?.();
+  };
+  audio.addEventListener('playing', () => onstart?.(), { once: true });
+  audio.addEventListener('ended', finish);
+  audio.addEventListener('error', finish);
+  audio.play().catch(finish);
 }
 
 // ---------- Распознавание речи ----------

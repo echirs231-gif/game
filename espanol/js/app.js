@@ -3,12 +3,18 @@ import * as store from './store.js';
 import * as speech from './speech.js';
 import * as stats from './stats.js';
 import * as sfx from './sfx.js';
-import { ALL, allItems, dueItems, topicById, source, nextTopic, searchDictionary } from './content.js';
+import { ALL, allItems, dueItems, topicById, source, nextTopic, searchDictionary, nativeFor } from './content.js';
+import { NATIVE } from './native-data.js';
+import { DIALOGUES } from './dialogues.js';
+import { GRAMMAR } from './grammar.js';
+import { detailView } from './detail.js';
+import { dialogsList, dialogView } from './dialog.js';
+import { grammarList, grammarView } from './grammar-view.js';
 import { lessonView } from './lesson.js';
 import { speakView } from './speak.js';
 import {
   view, esc, shuffle, plural, phraseHTML, trHTML, soundBtn, slowBtn, backLink, extraHTML, toast, say, go,
-  phraseRow, accentKeysHTML, insertChar, ICON_MIC, ICON_FLAME, ICON_STAR,
+  phraseRow, accentKeysHTML, insertChar, clipBtn, ICON_MIC, ICON_FLAME, ICON_STAR,
 } from './ui.js';
 
 // ---------- Озвучка по нажатию на любую кнопку со звуком ----------
@@ -17,6 +23,17 @@ document.addEventListener('click', (e) => {
   if (!btn) return;
   e.preventDefault();
   say(btn.dataset.say, btn.classList.contains('snd') ? btn : null, btn.dataset.slow ? true : undefined);
+});
+
+// Записи носителей.
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-clip]');
+  if (!btn) return;
+  e.preventDefault();
+  speech.playClip(btn.dataset.clip, {
+    onstart: () => btn.classList.add('playing'),
+    onend: () => btn.classList.remove('playing'),
+  });
 });
 
 // ---------- Установка на главный экран (веб-версия) ----------
@@ -154,7 +171,10 @@ function topicView(id) {
     </header>
     ${trainingButtons(t.id)}
     <ul class="phrases">${t.items.map((it) => phraseRow(it, { addable: true })).join('')}</ul>`;
-  view.onclick = (e) => addFromDictionary(e, () => topicView(id));
+  view.onclick = (e) => {
+    // Без return: false из onclick отменил бы переход по ссылке на фразу.
+    addFromDictionary(e, () => topicView(id));
+  };
 }
 
 function addFromDictionary(e, rerender) {
@@ -174,9 +194,10 @@ function addFromDictionary(e, rerender) {
 
 // ---------- Карточки ----------
 function esFace(it) {
+  const nat = nativeFor(it.id);
   return `<p class="card-es" lang="es">${phraseHTML(it.es)}</p>
     <p class="tr">${trHTML(it)}</p>
-    <div class="snd-row">${soundBtn(it.es, 'big')}${slowBtn(it.es)}</div>
+    <div class="snd-row">${soundBtn(it.es, 'big')}${slowBtn(it.es)}${nat.n ? clipBtn(nat.n.f, 'Носитель') : ''}</div>
     ${extraHTML(it)}`;
 }
 
@@ -366,6 +387,103 @@ function mineView(query = '') {
   };
 }
 
+// ---------- Практика ----------
+function practiceView() {
+  const due = dueItems().length;
+  view.innerHTML = `
+    <header class="page-head">
+      <h1 class="es-title" lang="es">Práctica</h1>
+      <p class="sub">Разговор, грамматика и повторение</p>
+    </header>
+    <ul class="hub">
+      <li><a class="hub-card c-dialog" href="#/dialogs">
+        <span class="hub-es" lang="es">Diálogos</span>
+        <span class="hub-ru">${DIALOGUES.length} сценок из поездки: кафе, такси, отель, рынок. Слушаешь и отвечаешь сам</span>
+      </a></li>
+      <li><a class="hub-card c-speak" href="#/speak/mix">
+        <span class="hub-es" lang="es">Pronunciación</span>
+        <span class="hub-ru">Говоришь фразы в микрофон, приложение проверяет каждое слово</span>
+      </a></li>
+      <li><a class="hub-card c-grammar" href="#/grammar">
+        <span class="hub-es" lang="es">Gramática</span>
+        <span class="hub-ru">${GRAMMAR.length} коротких тем: ser и estar, глаголы, «мне нравится»</span>
+      </a></li>
+      <li><a class="hub-card c-review${due ? '' : ' off'}" href="#/cards/review">
+        <span class="hub-es" lang="es">Repaso</span>
+        <span class="hub-ru">${due ? `${due} ${plural(due, 'карточка ждёт', 'карточки ждут', 'карточек ждут')} повторения` : 'Сейчас повторять нечего'}</span>
+      </a></li>
+    </ul>`;
+}
+
+// ---------- Авторы записей ----------
+function creditsView() {
+  const speakers = new Map();
+  for (const v of Object.values(NATIVE)) {
+    for (const r of [v.n, v.x]) {
+      if (!r) continue;
+      const key = `${r.s}|${r.u}|${r.l}`;
+      speakers.set(key, (speakers.get(key) || 0) + 1);
+    }
+  }
+  const rows = [...speakers.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => {
+    const [src, user, lic] = k.split('|');
+    const url = src === 'tatoeba' ? `https://tatoeba.org/user/profile/${encodeURIComponent(user)}` : `https://commons.wikimedia.org/wiki/User:${encodeURIComponent(user)}`;
+    return `<li><a href="${url}" target="_blank" rel="noopener">${esc(user)}</a>, ${src === 'tatoeba' ? 'Tatoeba' : 'Lingua Libre'}: ${n} ${plural(n, 'запись', 'записи', 'записей')}, лицензия ${esc(lic)}</li>`;
+  });
+  view.innerHTML = `
+    ${backLink('#/settings', 'Настройки')}
+    <header class="page-head">
+      <h1 class="es-title" lang="es">Créditos</h1>
+      <p class="sub">Авторы записей и материалов</p>
+    </header>
+    <section class="panel">
+      <h2>Голоса носителей языка</h2>
+      <p>Записи взяты из открытых проектов и используются без изменений, бесплатно и некоммерчески, с указанием авторов.</p>
+      <ul class="credits">${rows.join('') || '<li>Записей пока нет</li>'}</ul>
+    </section>
+    <section class="panel">
+      <h2>Тексты примеров</h2>
+      <p>Предложения и переводы — <a href="https://tatoeba.org" target="_blank" rel="noopener">Tatoeba</a>, лицензия CC BY 2.0 FR.</p>
+    </section>
+    <section class="panel">
+      <h2>Видео</h2>
+      <p>Кнопка «Видео: как это говорят люди» открывает сайт YouGlish в браузере. Видео принадлежат их авторам на YouTube.</p>
+    </section>
+    <section class="panel">
+      <h2>Шрифты</h2>
+      <p>Unbounded и Golos Text, лицензия SIL Open Font License 1.1.</p>
+    </section>`;
+}
+
+// ---------- Напоминание (только в APK) ----------
+function reminderHTML() {
+  if (!speech.isNative || !window.NativeBridge?.getReminder) return '';
+  let r = { on: false, h: 19, m: 0 };
+  try {
+    r = JSON.parse(window.NativeBridge.getReminder());
+  } catch {
+    /* значения по умолчанию */
+  }
+  const time = `${String(r.h).padStart(2, '0')}:${String(r.m).padStart(2, '0')}`;
+  return `<section class="panel">
+      <h2>Напоминание</h2>
+      <p>Телефон каждый день напомнит позаниматься, чтобы не прерывать серию.</p>
+      <label class="toggle"><input type="checkbox" name="remind" ${r.on ? 'checked' : ''}><span>Напоминать каждый день</span></label>
+      <label class="field">Время<input type="time" name="remind-time" value="${time}"></label>
+    </section>`;
+}
+
+function saveReminder() {
+  const on = view.querySelector('input[name=remind]')?.checked;
+  const [h, m] = (view.querySelector('input[name=remind-time]')?.value || '19:00').split(':').map(Number);
+  if (on) {
+    window.NativeBridge.setReminder(h, m);
+    toast(`Напомню каждый день в ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+  } else {
+    window.NativeBridge.cancelReminder();
+  }
+}
+
 // ---------- Настройки ----------
 function settingsView() {
   const st = store.getSettings();
@@ -398,6 +516,7 @@ function settingsView() {
       <p class="sub">Настройки</p>
     </header>
     ${installHTML()}
+    ${reminderHTML()}
     <section class="panel">
       <h2>Цель на день</h2>
       <p>Сколько очков набирать каждый день. Урок даёт 10–15 очков.</p>
@@ -441,7 +560,8 @@ function settingsView() {
       <h2>Прогресс</h2>
       <p>Сбросить отметки «Знаю» по всем карточкам. Твои слова, очки и серия дней останутся.</p>
       <button type="button" class="btn danger wide" data-act="reset">Сбросить прогресс</button>
-    </section>`;
+    </section>
+    <a class="btn wide" href="#/credits">Авторы записей и материалов</a>`;
 
   view.querySelector('#voice')?.addEventListener('change', (e) => {
     store.setSettings({ voiceURI: e.target.value });
@@ -453,6 +573,10 @@ function settingsView() {
   view.querySelectorAll('input[name=goal]').forEach((r) =>
     r.addEventListener('change', () => stats.setGoal(Number(r.value))),
   );
+  view.querySelector('input[name=remind]')?.addEventListener('change', saveReminder);
+  view.querySelector('input[name=remind-time]')?.addEventListener('change', () => {
+    if (view.querySelector('input[name=remind]').checked) saveReminder();
+  });
   view.querySelector('input[name=sfx]').addEventListener('change', (e) => {
     store.setSettings({ sfx: e.target.checked });
     if (e.target.checked) sfx.correct();
@@ -482,11 +606,19 @@ const routes = [
   [/^#\/cards\/([\w-]+)$/, cardsView],
   [/^#\/speak\/([\w-]+)$/, speakView],
   [/^#\/mine$/, () => mineView('')],
+  [/^#\/w\/([\w-]+)$/, detailView],
+  [/^#\/practice$/, practiceView],
+  [/^#\/dialogs$/, dialogsList],
+  [/^#\/dialog\/([\w-]+)$/, dialogView],
+  [/^#\/grammar$/, grammarList],
+  [/^#\/g\/([\w-]+)$/, grammarView],
+  [/^#\/credits$/, creditsView],
   [/^#\/settings$/, settingsView],
 ];
 
 function activeTab(hash) {
-  if (hash.startsWith('#/settings')) return 'settings';
+  if (hash.startsWith('#/settings') || hash.startsWith('#/credits')) return 'settings';
+  if (/^#\/(practice|dialog|grammar|g\/|speak\/mix|cards\/review)/.test(hash)) return 'practice';
   if (hash.startsWith('#/mine') || /\/(cards|lesson|speak)\/mine$/.test(hash)) return 'mine';
   return 'home';
 }
@@ -498,6 +630,7 @@ function render() {
   document.body.classList.remove('in-lesson');
   view.onclick = null;
   view.onsubmit = null;
+  view.onchange = null;
   route[1](...hash.match(route[0]).slice(1));
   const tab = activeTab(hash);
   document.querySelectorAll('.tabs a').forEach((a) => {

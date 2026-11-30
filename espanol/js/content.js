@@ -2,6 +2,8 @@
 import { TOPICS } from './data.js';
 import * as store from './store.js';
 import { shuffle } from './ui.js';
+import { GLOSSARY } from './glossary.js';
+import { NATIVE } from './native-data.js';
 
 export const ALL = TOPICS.flatMap((t) => t.items.map((it) => ({ ...it, topic: t.id })));
 export const allItems = () => [...ALL, ...store.getMine()];
@@ -64,4 +66,28 @@ export function searchDictionary(query, limit = 25) {
   }
   found.sort((a, b) => b.score - a.score || a.it.es.length - b.it.es.length);
   return found.slice(0, limit).map((f) => f.it);
+}
+
+export const itemById = (id) => allItems().find((i) => i.id === id);
+export const nativeFor = (id) => NATIVE[id] || {};
+
+// ---------- Перевод отдельного слова ----------
+// Ударения важны: está («находится») и esta («эта») — разные слова.
+const wordKey = (s) => s.toLowerCase().replace(/[¿?¡!.,;:«»"'…()]/g, ' ').replace(/\s+/g, ' ').trim();
+const WORDS = new Map();
+for (const it of ALL) {
+  const w = wordKey(it.es).split(' ');
+  if (w.length === 1) WORDS.set(w[0], it.ru);
+  else if (w.length === 2 && ARTICLE.test(w[0] + ' ')) WORDS.set(w[1], it.ru);
+}
+const GLOSS = new Map(Object.entries(GLOSSARY).map(([k, v]) => [wordKey(k), v]));
+
+export function gloss(word) {
+  const k = wordKey(word);
+  return GLOSS.get(k) || WORDS.get(k) || null;
+}
+
+export function youglishURL(es) {
+  const text = es.replace(/[¿?¡!.,…]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  return `https://youglish.com/pronounce/${encodeURIComponent(text)}/spanish`;
 }

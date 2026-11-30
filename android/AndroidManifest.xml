@@ -4,6 +4,9 @@
 
     <!-- Микрофон нужен только для тренировки произношения. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Ежедневное напоминание. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Чтобы видеть сервисы распознавания и синтеза речи на Android 11+. -->
     <queries>
@@ -33,5 +36,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver android:name=".Reminder" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

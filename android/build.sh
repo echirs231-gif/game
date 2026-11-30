@@ -17,7 +17,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT/assets/www" "$OUT/classes" "$OUT/dex" "$OUT/gen"
 
 # Веб-часть приложения кладём внутрь APK.
-cp -r ../espanol/index.html ../espanol/css ../espanol/js ../espanol/fonts ../espanol/icons "$OUT/assets/www/"
+cp -r ../espanol/index.html ../espanol/css ../espanol/js ../espanol/fonts ../espanol/icons ../espanol/audio "$OUT/assets/www/"
 
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$JAR" \

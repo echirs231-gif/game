@@ -38,6 +38,7 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int REQ_MIC = 1;
+    private static final int REQ_NOTIFY = 2;
     private static final int ANIL = 0xFF2E3FD9;
 
     private FrameLayout root;
@@ -82,7 +83,8 @@ public class MainActivity extends Activity {
                 try {
                     InputStream in = getAssets().open("www" + path);
                     String mime = mimeType(path);
-                    return new WebResourceResponse(mime, mime.startsWith("font/") || mime.startsWith("image/") ? null : "utf-8", in);
+                    boolean text = mime.startsWith("text/") || mime.equals("application/json");
+                    return new WebResourceResponse(mime, text ? "utf-8" : null, in);
                 } catch (IOException e) {
                     return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
                 }
@@ -247,6 +249,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        if (requestCode == REQ_NOTIFY) {
+            if (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED) emit("notify-denied", "");
+            return;
+        }
         if (requestCode != REQ_MIC) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startListening(pendingLang);
         else emit("stt-error", "no-permission");
@@ -261,6 +267,12 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void speak(String text, float rate) {
+            speakPitch(text, rate, 1f);
+        }
+
+        // Высота голоса нужна, чтобы два собеседника в диалоге звучали по-разному.
+        @JavascriptInterface
+        public void speakPitch(String text, float rate, float pitch) {
             if (!ttsReady) {
                 emit("tts-end", "");
                 return;
@@ -271,7 +283,34 @@ public class MainActivity extends Activity {
             }
             currentUtterance = id;
             tts.setSpeechRate(rate);
+            tts.setPitch(pitch);
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
+        }
+
+        @JavascriptInterface
+        public void stopSpeaking() {
+            currentUtterance = "";
+            if (tts != null) tts.stop();
+        }
+
+        @JavascriptInterface
+        public String getReminder() {
+            return "{\"on\":" + Reminder.isOn(MainActivity.this) + ",\"h\":" + Reminder.hour(MainActivity.this)
+                    + ",\"m\":" + Reminder.minute(MainActivity.this) + "}";
+        }
+
+        @JavascriptInterface
+        public void setReminder(int hour, int minute) {
+            Reminder.enable(MainActivity.this, hour, minute);
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY));
+            }
+        }
+
+        @JavascriptInterface
+        public void cancelReminder() {
+            Reminder.disable(MainActivity.this);
         }
 
         @JavascriptInterface
@@ -321,6 +360,7 @@ public class MainActivity extends Activity {
         if (path.endsWith(".png")) return "image/png";
         if (path.endsWith(".svg")) return "image/svg+xml";
         if (path.endsWith(".woff2")) return "font/woff2";
+        if (path.endsWith(".mp3")) return "audio/mpeg";
         return "application/octet-stream";
     }
 

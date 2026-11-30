@@ -57,6 +57,11 @@ export function soundBtn(es, cls = '') {
   return `<button type="button" class="snd ${cls}" data-say="${esc(es)}" aria-label="Послушать «${esc(es)}»">${ICON_SOUND}</button>`;
 }
 
+// Кнопка записи живого человека (mp3 внутри приложения).
+export function clipBtn(file, label = 'Голос носителя') {
+  return `<button type="button" class="clip" data-clip="audio/${esc(file)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg>${esc(label)}</button>`;
+}
+
 export function slowBtn(es) {
   return `<button type="button" class="slow" data-say="${esc(es)}" data-slow="1">Медленно</button>`;
 }
@@ -144,7 +149,7 @@ export function phraseRow(it, { removable = false, addable = false, topicName = 
   }
   return `<li class="row${learned ? ' is-learned' : ''}">
     <div class="row-main">
-      <p class="row-es" lang="es">${phraseHTML(it.es)}${learned ? '<span class="done">выучено</span>' : ''}</p>
+      <a class="row-es" lang="es" href="#/w/${esc(it.id)}">${phraseHTML(it.es)}${learned ? '<span class="done">выучено</span>' : ''}</a>
       <p class="tr">${trHTML(it)}</p>
       <p class="row-ru">${esc(it.ru)}</p>
       ${extraHTML(it)}
