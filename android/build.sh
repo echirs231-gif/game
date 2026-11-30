@@ -26,7 +26,7 @@ cp -r ../espanol/index.html ../espanol/css ../espanol/js ../espanol/fonts ../esp
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   "$OUT/res.zip"
 
-javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR" -classpath "$JAR" \
+javac -nowarn -Xlint:-options --release 8 -classpath "$JAR" \
   -d "$OUT/classes" $(find src "$OUT/gen" -name '*.java')
 "$BT/d8" --release --lib "$JAR" --min-api 24 --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
 (cd "$OUT/dex" && zip -q ../unsigned.apk classes.dex)
