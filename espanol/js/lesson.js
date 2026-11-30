@@ -3,11 +3,11 @@ import * as store from './store.js';
 import * as speech from './speech.js';
 import * as stats from './stats.js';
 import * as sfx from './sfx.js';
-import { ALL, source } from './content.js';
+import { ALL, source, nativeFor } from './content.js';
 import { bestMatch } from './pronounce.js';
 import {
   view, esc, shuffle, phraseHTML, trHTML, soundBtn, slowBtn, say, go, normalize, checkWritten,
-  accentKeysHTML, insertChar, ICON_CLOSE, ICON_MIC, ICON_FLAME, ICON_STAR,
+  accentKeysHTML, insertChar, clipBtn, ICON_CLOSE, ICON_MIC, ICON_FLAME, ICON_STAR,
 } from './ui.js';
 
 const LESSON_SIZE = 8;
@@ -151,9 +151,11 @@ export function lessonView(src) {
         return `${retry}<p class="q-label">Что это значит?</p>
           <div class="q-es-row"><p class="q-es" lang="es">${phraseHTML(ex.it.es)}</p>${soundBtn(ex.it.es)}</div>
           ${optionsHTML(ex, 'ru')}`;
-      case 'listen':
-        return `${retry}<p class="q-label">Послушай и выбери перевод</p>
-          <div class="snd-row center">${soundBtn(ex.it.es, 'big')}${slowBtn(ex.it.es)}</div>${optionsHTML(ex, 'ru')}`;
+      case 'listen': {
+        const nat = nativeFor(ex.it.id).n;
+        return `${retry}<p class="q-label">${nat ? 'Послушай носителя и выбери перевод' : 'Послушай и выбери перевод'}</p>
+          <div class="snd-row center">${soundBtn(ex.it.es, 'big')}${slowBtn(ex.it.es)}${nat ? clipBtn(nat.f, 'Носитель') : ''}</div>${optionsHTML(ex, 'ru')}`;
+      }
       case 'write':
         return `${retry}<p class="q-label">Напиши по-испански</p><p class="q-ru">${esc(ex.it.ru)}</p>${writeHTML(ex)}`;
       case 'dictation':
@@ -263,7 +265,11 @@ export function lessonView(src) {
   function autoPlay() {
     const ex = queue[idx];
     if (!ex || state) return;
-    if (ex.type === 'listen' || ex.type === 'dictation') say(ex.it.es, view.querySelector('.snd.big'), undefined, true);
+    const nat = nativeFor(ex.it.id).n;
+    if (ex.type === 'listen' && nat) {
+      const btn = view.querySelector('.clip');
+      speech.playClip(`audio/${nat.f}`, { onstart: () => btn?.classList.add('playing'), onend: () => btn?.classList.remove('playing') });
+    } else if (ex.type === 'listen' || ex.type === 'dictation') say(ex.it.es, view.querySelector('.snd.big'), undefined, true);
     if (ex.type === 'choose-ru' || ex.type === 'speak') say(ex.it.es, view.querySelector('.q-es-row .snd'), undefined, true);
   }
 
