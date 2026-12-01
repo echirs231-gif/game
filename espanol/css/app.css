@@ -923,3 +923,47 @@ a.row-es::after { content: ' ›'; color: var(--cielo); font-family: var(--text)
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Шаг за шагом ---------- */
+.quick-btn.step { grid-column: 1 / -1; background: var(--cielo); color: var(--noche); font-weight: 500; }
+.quick-btn.step b { display: block; font: 700 18px/1.2 var(--display); margin-bottom: 2px; }
+.c-step { background: var(--cielo); }
+.step-start {
+  display: grid; gap: 6px;
+  padding: 18px 20px;
+  border-radius: var(--radius-big);
+  background: var(--cielo);
+  color: var(--noche);
+  text-decoration: none;
+}
+.step-title { font: 700 24px/1.1 var(--display); }
+.step-sub { font-size: 15px; }
+.step-meter { height: 10px; border-radius: 5px; background: rgba(21, 14, 64, 0.15); overflow: hidden; margin-top: 4px; }
+.step-meter i { display: block; height: 100%; background: var(--anil); border-radius: 5px; }
+.step-n { font-size: 14px; font-weight: 600; }
+.done.full { background: var(--cielo); }
+.review-label { font-weight: 700; color: var(--cielo); }
+.intro-card {
+  display: grid; gap: 10px;
+  padding: 20px;
+  border-radius: var(--radius-big);
+  background: var(--anil-deep);
+}
+.intro-card .tr { margin-top: 0; }
+.intro-hint { color: var(--soft); font-size: 15px; }
+.tile-answer.letters { justify-content: center; gap: 6px; }
+.ltile { min-width: 46px; padding: 8px 10px; font-size: 22px; font-weight: 700; }
+.step-phrase { text-align: left; }
+.rv-box { display: grid; gap: 8px; text-align: left; }
+.rv-title { font: 700 16px/1.2 var(--display); }
+.rv-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.rv {
+  display: flex; justify-content: space-between; gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-small);
+  background: var(--anil-deep);
+  border-left: 4px solid var(--lima);
+  font-size: 15px;
+}
+.rv.bad { border-left-color: var(--hibisco); }
+.rv span:last-child { color: var(--soft); text-align: right; }

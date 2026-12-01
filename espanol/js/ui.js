@@ -2,6 +2,7 @@
 import { transcribe, splitPhrase } from './translit.js';
 import * as speech from './speech.js';
 import * as store from './store.js';
+import { isMastered } from './mastery.js';
 
 export const view = document.getElementById('view');
 
@@ -149,7 +150,7 @@ export function phraseRow(it, { removable = false, addable = false, topicName = 
   }
   return `<li class="row${learned ? ' is-learned' : ''}">
     <div class="row-main">
-      <a class="row-es" lang="es" href="#/w/${esc(it.id)}">${phraseHTML(it.es)}${learned ? '<span class="done">выучено</span>' : ''}</a>
+      <a class="row-es" lang="es" href="#/w/${esc(it.id)}">${phraseHTML(it.es)}${isMastered(it.id) ? '<span class="done full">100%</span>' : learned ? '<span class="done">выучено</span>' : ''}</a>
       <p class="tr">${trHTML(it)}</p>
       <p class="row-ru">${esc(it.ru)}</p>
       ${extraHTML(it)}

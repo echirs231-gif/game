@@ -1,5 +1,5 @@
 // Сохраняет приложение на телефоне, чтобы оно открывалось без интернета.
-const VERSION = 'espanol-v5';
+const VERSION = 'espanol-v6';
 const FILES = [
   './',
   'index.html',
@@ -25,6 +25,8 @@ const FILES = [
   'js/dialog.js',
   'js/grammar.js',
   'js/grammar-view.js',
+  'js/mastery.js',
+  'js/step.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',

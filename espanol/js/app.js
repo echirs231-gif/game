@@ -12,6 +12,8 @@ import { dialogsList, dialogView } from './dialog.js';
 import { grammarList, grammarView } from './grammar-view.js';
 import { lessonView } from './lesson.js';
 import { speakView } from './speak.js';
+import { stepView } from './step.js';
+import * as mastery from './mastery.js';
 import {
   view, esc, shuffle, plural, phraseHTML, trHTML, soundBtn, slowBtn, backLink, extraHTML, toast, say, go,
   phraseRow, accentKeysHTML, insertChar, clipBtn, ICON_MIC, ICON_FLAME, ICON_STAR,
@@ -90,6 +92,18 @@ function tileHTML(t, i) {
     </a></li>`;
 }
 
+// Кнопка «Шаг за шагом» на главной: продолжает последнюю тему, а если там всё выучено — следующую.
+function stepQuick(next) {
+  const last = store.getSettings().stepSrc;
+  const s = last && source(last);
+  const src = s && s.items.some((it) => !mastery.isMastered(it.id)) ? last : next.id;
+  const t = source(src);
+  const due = mastery.dueCount(allItems());
+  return `<a class="quick-btn step" href="#/step/${src}">
+      <span><b>Шаг за шагом</b> ${esc(t.title)}: ${mastery.count(t.items)} из ${t.items.length} на 100%${due ? `, ${due} на повтор` : ''}</span>
+    </a>`;
+}
+
 function home() {
   const sphere = store.getSettings().sphere;
   const day = Math.floor(Date.now() / 86400000);
@@ -109,6 +123,7 @@ function home() {
       <span class="continue-btn">Начать урок</span>
     </a>
     <div class="quick">
+      ${stepQuick(next)}
       <a class="quick-btn speak" href="#/speak/mix">${ICON_MIC}<span>Произношение</span></a>
       <a class="quick-btn review${due ? '' : ' off'}" href="#/cards/review">${due ? `<strong>${due}</strong>` : ''}<span>${due ? `${plural(due, 'карточка', 'карточки', 'карточек')} на повтор` : 'Повторять нечего'}</span></a>
     </div>
@@ -150,8 +165,20 @@ function home() {
 }
 
 // ---------- Тема ----------
+function stepButton(src, items) {
+  const done = mastery.count(items);
+  return `<a class="step-start" href="#/step/${src}">
+      <span class="step-title">Шаг за шагом</span>
+      <span class="step-sub">Одна фраза до 100%: перевод, слух, письмо, речь</span>
+      <span class="step-meter" aria-hidden="true"><i style="width:${items.length ? (done / items.length) * 100 : 0}%"></i></span>
+      <span class="step-n">Выучено на 100%: ${done} из ${items.length}</span>
+    </a>`;
+}
+
 function trainingButtons(src) {
-  return `<a class="btn primary big-start" href="#/lesson/${src}">Начать урок</a>
+  const s = source(src);
+  return `${s && s.items.length ? stepButton(src, s.items) : ''}
+    <a class="btn primary big-start" href="#/lesson/${src}">Начать урок</a>
     <div class="actions">
       <a class="btn" href="#/cards/${src}">Карточки</a>
       <a class="btn speak" href="#/speak/${src}">${ICON_MIC}Произношение</a>
@@ -396,6 +423,10 @@ function practiceView() {
       <p class="sub">Разговор, грамматика и повторение</p>
     </header>
     <ul class="hub">
+      <li><a class="hub-card c-step" href="#/step/${esc(store.getSettings().stepSrc || nextTopic(store.getSettings().sphere).id)}">
+        <span class="hub-es" lang="es">Paso a paso</span>
+        <span class="hub-ru">Одна фраза за раз, пока не будет 100%: перевод, на слух, письмо по буквам, произношение. Старые фразы повторяются</span>
+      </a></li>
       <li><a class="hub-card c-dialog" href="#/dialogs">
         <span class="hub-es" lang="es">Diálogos</span>
         <span class="hub-ru">${DIALOGUES.length} сценок из поездки: кафе, такси, отель, рынок. Слушаешь и отвечаешь сам</span>
@@ -587,6 +618,7 @@ function settingsView() {
     if (act === 'tts') speech.openVoiceSettings();
     if (act === 'reset' && confirm('Сбросить весь прогресс?')) {
       store.resetProgress();
+      mastery.reset();
       toast('Прогресс сброшен');
     }
   };
@@ -604,6 +636,7 @@ const routes = [
   [/^#\/lesson\/([\w-]+)$/, lessonView],
   [/^#\/quiz\/([\w-]+)$/, (src) => go(`#/lesson/${src}`)],
   [/^#\/cards\/([\w-]+)$/, cardsView],
+  [/^#\/step\/([\w-]+)$/, stepView],
   [/^#\/speak\/([\w-]+)$/, speakView],
   [/^#\/mine$/, () => mineView('')],
   [/^#\/w\/([\w-]+)$/, detailView],
@@ -619,7 +652,7 @@ const routes = [
 function activeTab(hash) {
   if (hash.startsWith('#/settings') || hash.startsWith('#/credits')) return 'settings';
   if (/^#\/(practice|dialog|grammar|g\/|speak\/mix|cards\/review)/.test(hash)) return 'practice';
-  if (hash.startsWith('#/mine') || /\/(cards|lesson|speak)\/mine$/.test(hash)) return 'mine';
+  if (hash.startsWith('#/mine') || /\/(cards|lesson|speak|step)\/mine$/.test(hash)) return 'mine';
   return 'home';
 }
 
