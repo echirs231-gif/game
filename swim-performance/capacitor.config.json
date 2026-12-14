@@ -1,0 +1,10 @@
+{
+  "appId": "com.swimperformance.app",
+  "appName": "SWIM PERFORMANCE",
+  "webDir": "www",
+  "backgroundColor": "#15181C",
+  "android": {
+    "allowMixedContent": false,
+    "adjustMarginsForEdgeToEdge": "force"
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SWIM PERFORMANCE</string>
+    <string name="title_activity_main">SWIM PERFORMANCE</string>
+    <string name="package_name">com.swimperformance.app</string>
+    <string name="custom_url_scheme">com.swimperformance.app</string>
+</resources>
